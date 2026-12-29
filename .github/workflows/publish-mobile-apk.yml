@@ -1,4 +1,4 @@
-name: Publish verified Mobile APK
+name: Publish verified Windows page recovery installer
 on:
   workflow_dispatch:
 permissions:
@@ -10,24 +10,29 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      FILE: UltimateERP-Mobile-1.0.20-build33.apk
-      APK_URL: https://expo.dev/artifacts/eas/dh6_uRiKaUkmxvm7pttpxFDxJ4wFFGq2o4d7IVhbVFo.apk
-      EXPECTED_SHA256: 1605ae1970bf8006196e3d59e5ace5eb888a2df9011489d60fd871b77f0c5a43
+      SOURCE_COMMIT: ${{ github.sha }}
+      FILE: UltimateERP.Setup.4.0.0-20261229-PageRecovery.exe
+      EXPECTED_SHA256: ba0655b7790253c6b624a3f1e25902857fb6f5373ac1c55357cebd948df046b5
     steps:
-      - name: Download and verify the approved build
+      - name: Reconstruct exact verified installer
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --max-time 300 "$APK_URL" --output "$FILE"
+          curl --fail --location --retry 3 --max-time 240 "https://github.com/$GH_REPO/releases/download/v2.0.0/UltimateERP.Setup.4.0.0-20261226-1313.exe" -o base.exe
+          printf '%s  %s\n' '61b7143826e437a0fdbae11dbb636385fedc9d3e19f8f245547297825c970a6e' base.exe | sha256sum --check --strict
+          curl --fail --location --retry 3 --max-time 180 "https://raw.githubusercontent.com/$GH_REPO/$SOURCE_COMMIT/windows-transfer.zst" -o windows-transfer.zst
+          printf '%s  %s\n' 'c302f24e5f622a02bf1804243f94add287479d7c0421d31cee299868d4eb2db2' windows-transfer.zst | sha256sum --check --strict
+          command -v zstd >/dev/null || (sudo apt-get update && sudo apt-get install -y zstd)
+          zstd -d --patch-from=base.exe --long=28 windows-transfer.zst -o "$FILE"
           printf '%s  %s\n' "$EXPECTED_SHA256" "$FILE" | sha256sum --check --strict
-          test "$(stat --format=%s "$FILE")" = 142655834
-      - name: Publish without replacing previous assets
+          test "$(stat --format=%s "$FILE")" = 178273059
+      - name: Publish the general installer under a unique name
         shell: bash
         run: |
           set -euo pipefail
-          existing=$(gh api "repos/$GH_REPO/releases/tags/v2.0.0" --jq '.assets[] | select(.name == "UltimateERP-Mobile-1.0.20-build33.apk") | .digest')
+          existing=$(gh api "repos/$GH_REPO/releases/tags/v2.0.0" --jq '.assets[] | select(.name == "UltimateERP.Setup.4.0.0-20261229-PageRecovery.exe") | .digest')
           if [ -n "$existing" ]; then
             test "$existing" = "sha256:$EXPECTED_SHA256"
           else
-            gh release upload v2.0.0 "$FILE"
+            gh release upload v2.0.0 "$FILE" --repo "$GH_REPO"
           fi
